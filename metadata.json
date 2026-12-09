@@ -1,0 +1,6 @@
+{
+  "name": "خيّاط برو",
+  "description": "تطبيق احترافي متكامل للخياطين: إدارة الزبائن، سجل المقاسات، القياس والتجربة الافتراضية بالكاميرا، استوديو التصميم، الطلبات، والحسابات والديون بدون إنترنت.",
+  "requestFramePermissions": ["CAMERA"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
