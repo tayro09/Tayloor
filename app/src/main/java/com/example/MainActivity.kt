@@ -15,11 +15,13 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AccountBalanceWallet
 import androidx.compose.material.icons.outlined.Checkroom
+import androidx.compose.material.icons.outlined.Collections
 import androidx.compose.material.icons.outlined.ContentCut
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.People
 import androidx.compose.material.icons.rounded.AccountBalanceWallet
 import androidx.compose.material.icons.rounded.Checkroom
+import androidx.compose.material.icons.rounded.Collections
 import androidx.compose.material.icons.rounded.ContentCut
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.People
@@ -47,6 +49,7 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.data.prefs.ThemeMode
@@ -64,6 +67,7 @@ import com.example.ui.screens.ClientsScreen
 import com.example.ui.screens.DesignStudioScreen
 import com.example.ui.screens.FinancesScreen
 import com.example.ui.screens.HomeScreen
+import com.example.ui.screens.ModelsScreen
 import com.example.ui.screens.OrdersScreen
 import com.example.ui.screens.SettingsScreen
 import com.example.ui.screens.VirtualTryOnScreen
@@ -71,6 +75,7 @@ import com.example.ui.theme.TailorProTheme
 
 sealed class TailorRoute {
     data object Home : TailorRoute()
+    data object Models : TailorRoute()
     data object Clients : TailorRoute()
     data object Studio : TailorRoute()
     data object Orders : TailorRoute()
@@ -108,6 +113,7 @@ fun TailorProApp(viewModel: TailorViewModel) {
     val designs by viewModel.designs.collectAsStateWithLifecycle()
     val orders by viewModel.orders.collectAsStateWithLifecycle()
     val payments by viewModel.payments.collectAsStateWithLifecycle()
+    val catalogModels by viewModel.catalogModels.collectAsStateWithLifecycle()
     val clientBalances by viewModel.clientBalances.collectAsStateWithLifecycle()
     val dashboardMetrics by viewModel.dashboardMetrics.collectAsStateWithLifecycle()
     val isUnlocked by viewModel.isUnlocked.collectAsStateWithLifecycle()
@@ -147,11 +153,13 @@ fun TailorProApp(viewModel: TailorViewModel) {
                 var currentRoute by remember { mutableStateOf<TailorRoute>(TailorRoute.Home) }
                 var openAddClientQuick by remember { mutableStateOf(false) }
                 var openNewOrderQuick by remember { mutableStateOf(false) }
+                var openUploadModelQuick by remember { mutableStateOf(false) }
 
                 val clientsById = remember(clients) { clients.associateBy { it.id } }
 
                 val tabs = listOf(
                     NavTabItem(TailorRoute.Home, strings.navHome, Icons.Rounded.Home, Icons.Outlined.Home, "nav_home"),
+                    NavTabItem(TailorRoute.Models, strings.navModels, Icons.Rounded.Collections, Icons.Outlined.Collections, "nav_models"),
                     NavTabItem(TailorRoute.Clients, strings.navClients, Icons.Rounded.People, Icons.Outlined.People, "nav_clients"),
                     NavTabItem(TailorRoute.Studio, strings.navStudio, Icons.Rounded.Checkroom, Icons.Outlined.Checkroom, "nav_studio"),
                     NavTabItem(TailorRoute.Orders, strings.navOrders, Icons.Rounded.ContentCut, Icons.Outlined.ContentCut, "nav_orders"),
@@ -160,6 +168,7 @@ fun TailorProApp(viewModel: TailorViewModel) {
 
                 val showBottomOrRailNav = currentRoute in setOf(
                     TailorRoute.Home,
+                    TailorRoute.Models,
                     TailorRoute.Clients,
                     TailorRoute.Studio,
                     TailorRoute.Orders,
@@ -192,6 +201,7 @@ fun TailorProApp(viewModel: TailorViewModel) {
                                             label = {
                                                 Text(
                                                     text = tab.label,
+                                                    fontSize = 10.sp,
                                                     maxLines = 1,
                                                     overflow = TextOverflow.Ellipsis
                                                 )
@@ -230,8 +240,16 @@ fun TailorProApp(viewModel: TailorViewModel) {
                                         TailorRoute.Home -> HomeScreen(
                                             settings = settings,
                                             metrics = dashboardMetrics,
+                                            orders = orders,
+                                            catalogModels = catalogModels,
+                                            designs = designs,
                                             clientsById = clientsById,
                                             onOpenSettings = { currentRoute = TailorRoute.Settings },
+                                            onOpenModels = { currentRoute = TailorRoute.Models },
+                                            onUploadModel = {
+                                                openUploadModelQuick = true
+                                                currentRoute = TailorRoute.Models
+                                            },
                                             onOpenCameraMeasure = { currentRoute = TailorRoute.CameraMeasure },
                                             onOpenVirtualTryOn = { currentRoute = TailorRoute.VirtualTryOn(null) },
                                             onOpenNewOrder = {
@@ -245,6 +263,28 @@ fun TailorProApp(viewModel: TailorViewModel) {
                                             onSelectClient = { cid ->
                                                 viewModel.selectActiveClient(cid)
                                                 currentRoute = TailorRoute.ClientDetail(cid)
+                                            },
+                                            onOpenDesignTryOn = { did ->
+                                                currentRoute = TailorRoute.VirtualTryOn(did)
+                                            }
+                                        )
+
+                                        TailorRoute.Models -> ModelsScreen(
+                                            models = catalogModels,
+                                            designs = designs,
+                                            openUploadImmediately = openUploadModelQuick,
+                                            onConsumeOpenUpload = { openUploadModelQuick = false },
+                                            onSaveModel = { model, uri ->
+                                                viewModel.saveCatalogModel(model, uri)
+                                            },
+                                            onImportDesign = { design ->
+                                                viewModel.publishDesignToModels(design)
+                                            },
+                                            onDeleteModel = { model ->
+                                                viewModel.deleteCatalogModel(model)
+                                            },
+                                            onOpenVirtualTryOn = { did ->
+                                                currentRoute = TailorRoute.VirtualTryOn(did)
                                             }
                                         )
 
@@ -265,10 +305,12 @@ fun TailorProApp(viewModel: TailorViewModel) {
                                             clients = clients,
                                             measurements = measurements,
                                             designs = designs,
+                                            catalogModels = catalogModels,
                                             activeClientId = activeClientId,
                                             settings = settings,
                                             onSelectClient = { viewModel.selectActiveClient(it) },
                                             onSaveDesign = { design, bitmap -> viewModel.saveDesign(design, bitmap) },
+                                            onSaveMeasurement = { viewModel.saveMeasurement(it) },
                                             onOpenVirtualTryOn = { did ->
                                                 currentRoute = TailorRoute.VirtualTryOn(did)
                                             }

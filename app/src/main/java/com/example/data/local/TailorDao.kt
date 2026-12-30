@@ -111,4 +111,26 @@ interface TailorDao {
 
     @Query("DELETE FROM clients")
     suspend fun clearClients()
+
+    // Catalog Models
+    @Query("SELECT * FROM catalog_models ORDER BY createdAt DESC")
+    fun observeCatalogModels(): Flow<List<CatalogModelEntity>>
+
+    @Query("SELECT * FROM catalog_models")
+    suspend fun getAllCatalogModelsOnce(): List<CatalogModelEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertCatalogModel(model: CatalogModelEntity): Long
+
+    @Update
+    suspend fun updateCatalogModel(model: CatalogModelEntity)
+
+    @Delete
+    suspend fun deleteCatalogModel(model: CatalogModelEntity)
+
+    @Query("DELETE FROM catalog_models WHERE isSample = 1")
+    suspend fun deleteSampleCatalogModels()
+
+    @Query("DELETE FROM catalog_models")
+    suspend fun clearCatalogModels()
 }

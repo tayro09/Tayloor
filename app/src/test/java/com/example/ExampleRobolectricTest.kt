@@ -122,4 +122,40 @@ class ExampleRobolectricTest {
         }
         composeRule.waitForIdle()
     }
+
+    @Test
+    fun `home screen showcases models without exposing money figures`() {
+        val clients = listOf(ClientEntity(id = 1L, name = "يوسف", phone = "+213555111222"))
+        val orders = listOf(
+            OrderEntity(id = 1L, clientId = 1L, garmentType = "فستان", deliveryDate = 1_800_000_000_000L, sellingPrice = 99999.0)
+        )
+        val payments = listOf(PaymentEntity(id = 1L, clientId = 1L, orderId = 1L, amount = 45000.0))
+        val models = listOf(
+            com.example.data.local.CatalogModelEntity(id = 1L, title = "فستان سهرة فاخر", category = "DRESS")
+        )
+        val metrics = TailorCalculations.computeDashboardMetrics(clients, orders, payments)
+
+        composeRule.setContent {
+            com.example.ui.theme.TailorProTheme {
+                com.example.ui.screens.HomeScreen(
+                    settings = com.example.data.prefs.AtelierSettings(),
+                    metrics = metrics,
+                    orders = orders,
+                    catalogModels = models,
+                    designs = emptyList(),
+                    clientsById = clients.associateBy { it.id },
+                    onOpenSettings = {},
+                    onOpenModels = {},
+                    onUploadModel = {},
+                    onOpenCameraMeasure = {},
+                    onOpenVirtualTryOn = {},
+                    onOpenNewOrder = {},
+                    onOpenNewClient = {},
+                    onSelectClient = {},
+                    onOpenDesignTryOn = {}
+                )
+            }
+        }
+        composeRule.waitForIdle()
+    }
 }

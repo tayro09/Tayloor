@@ -158,3 +158,17 @@ data class PaymentEntity(
     val note: String = "",
     val isSample: Boolean = false
 )
+
+@JsonClass(generateAdapter = true)
+@Entity(tableName = "catalog_models")
+data class CatalogModelEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val title: String,
+    val category: String = "DRESS",
+    val imagePath: String? = null,
+    val designId: Long? = null,
+    val description: String = "",
+    val featuredOnHome: Boolean = true,
+    val createdAt: Long = System.currentTimeMillis(),
+    val isSample: Boolean = false
+)

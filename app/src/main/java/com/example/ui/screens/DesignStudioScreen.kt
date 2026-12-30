@@ -34,8 +34,10 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Redo
 import androidx.compose.material.icons.automirrored.rounded.Undo
+import androidx.compose.material.icons.rounded.Architecture
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Checkroom
+import androidx.compose.material.icons.rounded.Collections
 import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.PictureAsPdf
@@ -55,6 +57,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.PrimaryTabRow
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
@@ -78,12 +83,15 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.data.backup.PdfExportManager
+import com.example.data.local.CatalogModelEntity
 import com.example.data.local.ClientEntity
 import com.example.data.local.DesignEntity
 import com.example.data.local.MeasurementEntity
 import com.example.data.prefs.AtelierSettings
+import com.example.domain.TailorCalculations
 import com.example.domain.TailorStyleAdvisor
 import com.example.domain.TailoringOccasion
 import com.example.domain.TailoringSeason
@@ -92,6 +100,9 @@ import com.example.i18n.LocalAppStrings
 import com.example.ui.components.AtelierCard
 import com.example.ui.studio.DrawStroke
 import com.example.ui.studio.GarmentRenderer
+import com.example.ui.studio.ImportModelPickerDialog
+import com.example.ui.studio.PatternDraftingEngine
+import com.example.ui.studio.PatternDraftingSection
 import com.example.ui.studio.StrokePoint
 import com.example.ui.studio.StudioLayerVisibility
 import com.example.ui.theme.GoldPrimary
@@ -102,10 +113,12 @@ fun DesignStudioScreen(
     clients: List<ClientEntity>,
     measurements: List<MeasurementEntity>,
     designs: List<DesignEntity>,
+    catalogModels: List<CatalogModelEntity> = emptyList(),
     activeClientId: Long?,
     settings: AtelierSettings,
     onSelectClient: (Long) -> Unit,
     onSaveDesign: (DesignEntity, Bitmap) -> Unit,
+    onSaveMeasurement: (MeasurementEntity) -> Unit = {},
     onOpenVirtualTryOn: (Long) -> Unit
 ) {
     val strings = LocalAppStrings.current
@@ -113,8 +126,14 @@ fun DesignStudioScreen(
     val language = AppLanguage.fromCode(settings.languageCode)
 
     val selectedClient = clients.firstOrNull { it.id == activeClientId } ?: clients.firstOrNull()
-    val latestMeasurement = remember(measurements, selectedClient) {
-        measurements.firstOrNull { it.clientId == selectedClient?.id }
+    val clientMeasurements = remember(measurements, selectedClient) {
+        measurements.filter { it.clientId == selectedClient?.id }
+    }
+    var selectedMeasurementId by remember(selectedClient?.id, clientMeasurements) {
+        mutableStateOf(clientMeasurements.firstOrNull()?.id)
+    }
+    val activeMeasurement = remember(clientMeasurements, selectedMeasurementId) {
+        clientMeasurements.firstOrNull { it.id == selectedMeasurementId } ?: clientMeasurements.firstOrNull()
     }
 
     var title by remember { mutableStateOf("") }
@@ -132,12 +151,23 @@ fun DesignStudioScreen(
     var fabricBitmap by remember { mutableStateOf<Bitmap?>(null) }
 
     var layers by remember { mutableStateOf(StudioLayerVisibility()) }
+    var studioMode by remember { mutableIntStateOf(0) } // 0 = Mannequin Design, 1 = Pattern Drafting
     var toolTab by remember { mutableIntStateOf(0) }
     var zoomScale by remember { mutableFloatStateOf(1f) }
+    var useInches by remember { mutableStateOf(false) }
+
+    // Imported Model & Pattern state
+    var showModelPicker by remember { mutableStateOf(false) }
+    var selectedReferenceModel by remember { mutableStateOf<CatalogModelEntity?>(null) }
+    var showMeasurementEditor by remember { mutableStateOf(false) }
+    val designsById = remember(designs) { designs.associateBy { it.id } }
+    val linkedReferenceDesign = selectedReferenceModel?.designId?.let { designsById[it] }
 
     // Drawing state
     val strokes = remember { mutableStateListOf<DrawStroke>() }
     val redoStack = remember { mutableStateListOf<DrawStroke>() }
+    val patternChalkStrokes = remember { mutableStateListOf<DrawStroke>() }
+    val patternChalkRedo = remember { mutableStateListOf<DrawStroke>() }
     var currentBrushColor by remember { mutableStateOf("#C9A227") }
     var brushWidth by remember { mutableFloatStateOf(6f) }
     var drawingEnabled by remember { mutableStateOf(false) }
@@ -189,26 +219,47 @@ fun DesignStudioScreen(
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        // Top Bar: Client & Saved Design Picker
+        // Top Bar: Client Picker, Import From Models, Zoom
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Box {
-                OutlinedButton(onClick = { clientMenuOpen = true }) {
-                    Text(selectedClient?.name ?: strings.selectClient)
-                }
-                DropdownMenu(expanded = clientMenuOpen, onDismissRequest = { clientMenuOpen = false }) {
-                    clients.forEach { c ->
-                        DropdownMenuItem(
-                            text = { Text(c.name) },
-                            onClick = {
-                                onSelectClient(c.id)
-                                clientMenuOpen = false
-                            }
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.weight(1f)
+            ) {
+                Box {
+                    OutlinedButton(
+                        onClick = { clientMenuOpen = true },
+                        modifier = Modifier.testTag("studio_client_picker")
+                    ) {
+                        Text(
+                            text = selectedClient?.name ?: strings.selectClient,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
+                    DropdownMenu(expanded = clientMenuOpen, onDismissRequest = { clientMenuOpen = false }) {
+                        clients.forEach { c ->
+                            DropdownMenuItem(
+                                text = { Text(c.name) },
+                                onClick = {
+                                    onSelectClient(c.id)
+                                    clientMenuOpen = false
+                                }
+                            )
+                        }
+                    }
+                }
+                OutlinedButton(
+                    onClick = { showModelPicker = true },
+                    modifier = Modifier.testTag("import_from_models_btn")
+                ) {
+                    Icon(Icons.Rounded.Collections, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text(strings.importFromModels, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -224,6 +275,70 @@ fun DesignStudioScreen(
             }
         }
 
+        // Studio Mode Switcher: Design Mannequin vs Pattern Drafting
+        SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+            SegmentedButton(
+                selected = studioMode == 0,
+                onClick = { studioMode = 0 },
+                shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
+                icon = { Icon(Icons.Rounded.Checkroom, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                modifier = Modifier.testTag("studio_mode_design")
+            ) {
+                Text(strings.designStudioTitle, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            SegmentedButton(
+                selected = studioMode == 1,
+                onClick = { studioMode = 1; drawingEnabled = false },
+                shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
+                icon = { Icon(Icons.Rounded.Architecture, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                modifier = Modifier.testTag("studio_mode_pattern")
+            ) {
+                Text(strings.patternTab, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+
+        val computedPatternSpec = remember(garmentCut, activeMeasurement, bodyType, lengthStyle, sleeveStyle, collarStyle) {
+            PatternDraftingEngine.computePatternSpec(
+                garmentCut = garmentCut,
+                measurement = activeMeasurement,
+                bodyType = bodyType,
+                lengthStyle = lengthStyle,
+                sleeveStyle = sleeveStyle,
+                collarStyle = collarStyle
+            )
+        }
+
+        if (studioMode == 1) {
+            PatternDraftingSection(
+                spec = computedPatternSpec,
+                selectedClient = selectedClient,
+                clientMeasurements = clientMeasurements,
+                selectedMeasurementId = selectedMeasurementId,
+                onSelectMeasurement = { selectedMeasurementId = it },
+                onEditMeasurement = { showMeasurementEditor = true },
+                garmentCut = garmentCut,
+                onChangeGarmentCut = { newCut ->
+                    garmentCut = newCut
+                    if (newCut in listOf("DRESS", "CAFTAN", "ABAYA")) {
+                        bodyType = "FEMALE"
+                        lengthStyle = "FLOOR"
+                    } else if (newCut == "SUIT") {
+                        bodyType = "MALE"
+                        lengthStyle = "STANDARD"
+                    }
+                },
+                selectedReferenceModel = selectedReferenceModel,
+                linkedReferenceDesign = linkedReferenceDesign,
+                onClearReferenceModel = { selectedReferenceModel = null },
+                useInches = useInches,
+                onToggleInches = { useInches = it },
+                zoomScale = zoomScale,
+                chalkStrokes = patternChalkStrokes,
+                chalkRedoStack = patternChalkRedo,
+                shopName = settings.shopName,
+                designTitle = currentDesign.title
+            )
+        } else {
         // Interactive Mannequin & Drawing Canvas
         AtelierCard(modifier = Modifier.fillMaxWidth()) {
             Box(
@@ -270,7 +385,7 @@ fun DesignStudioScreen(
                             width = size.width,
                             height = size.height,
                             design = currentDesign,
-                            measurement = latestMeasurement,
+                            measurement = activeMeasurement,
                             strokes = strokes,
                             layers = layers,
                             includeMannequin = true,
@@ -516,6 +631,7 @@ fun DesignStudioScreen(
                 }
             }
         }
+        } // end studioMode == 0
 
         OutlinedTextField(
             value = title,
@@ -543,7 +659,7 @@ fun DesignStudioScreen(
                 onClick = {
                     val transparentGarment = GarmentRenderer.renderDesignBitmap(
                         design = currentDesign,
-                        measurement = latestMeasurement,
+                        measurement = activeMeasurement,
                         strokes = strokes,
                         layers = layers,
                         includeMannequin = false,
@@ -565,7 +681,7 @@ fun DesignStudioScreen(
                 onClick = {
                     val bmp = GarmentRenderer.renderDesignBitmap(
                         design = currentDesign,
-                        measurement = latestMeasurement,
+                        measurement = activeMeasurement,
                         strokes = strokes,
                         layers = layers,
                         includeMannequin = true,
@@ -581,7 +697,7 @@ fun DesignStudioScreen(
                 onClick = {
                     val bmp = GarmentRenderer.renderDesignBitmap(
                         design = currentDesign,
-                        measurement = latestMeasurement,
+                        measurement = activeMeasurement,
                         strokes = strokes,
                         layers = layers,
                         includeMannequin = true,
@@ -637,6 +753,87 @@ fun DesignStudioScreen(
                 }
             }
         }
+    }
+
+    if (showModelPicker) {
+        ImportModelPickerDialog(
+            models = catalogModels,
+            designsById = designsById,
+            strings = strings,
+            onDismiss = { showModelPicker = false },
+            onSelectModel = { model ->
+                selectedReferenceModel = model
+                title = model.title
+                val linked = model.designId?.let { designsById[it] }
+                if (linked != null) {
+                    bodyType = linked.bodyType
+                    garmentCut = linked.garmentCut
+                    collarStyle = linked.collarStyle
+                    sleeveStyle = linked.sleeveStyle
+                    buttonStyle = linked.buttonStyle
+                    pocketStyle = linked.pocketStyle
+                    lengthStyle = linked.lengthStyle
+                    embroideryStyle = linked.embroideryStyle
+                    fabricColorHex = linked.fabricColorHex
+                    fabricPattern = linked.fabricPattern
+                } else {
+                    when (model.category) {
+                        "DRESS" -> {
+                            garmentCut = "DRESS"
+                            bodyType = "FEMALE"
+                            lengthStyle = "FLOOR"
+                        }
+                        "CAFTAN" -> {
+                            garmentCut = "CAFTAN"
+                            bodyType = "FEMALE"
+                            lengthStyle = "FLOOR"
+                        }
+                        "ABAYA" -> {
+                            garmentCut = "ABAYA"
+                            bodyType = "FEMALE"
+                            lengthStyle = "FLOOR"
+                        }
+                        "JELLABA" -> {
+                            garmentCut = "JELLABA"
+                            lengthStyle = "FLOOR"
+                        }
+                        "SUIT" -> {
+                            garmentCut = "SUIT"
+                            bodyType = "MALE"
+                            lengthStyle = "STANDARD"
+                        }
+                        else -> {
+                            garmentCut = "DRESS"
+                            bodyType = "FEMALE"
+                        }
+                    }
+                }
+                studioMode = 1
+                drawingEnabled = false
+                showModelPicker = false
+            }
+        )
+    }
+
+    if (showMeasurementEditor && selectedClient != null) {
+        val initialMeasurement = activeMeasurement ?: TailorCalculations.defaultTemplateFor(
+            category = when {
+                bodyType == "CHILD" -> "KIDS"
+                garmentCut in listOf("DRESS", "CAFTAN", "ABAYA") || bodyType == "FEMALE" -> "WOMEN"
+                else -> "MEN"
+            },
+            template = garmentCut,
+            clientId = selectedClient.id
+        )
+        MeasurementEditorDialog(
+            initial = initialMeasurement,
+            useInchesInitial = useInches,
+            onDismiss = { showMeasurementEditor = false },
+            onSave = { updated ->
+                onSaveMeasurement(updated)
+                showMeasurementEditor = false
+            }
+        )
     }
 }
 

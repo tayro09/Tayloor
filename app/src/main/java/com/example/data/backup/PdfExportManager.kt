@@ -15,6 +15,9 @@ import com.example.data.local.DesignEntity
 import com.example.data.local.OrderEntity
 import com.example.data.local.PaymentEntity
 import com.example.domain.TailorCalculations
+import com.example.i18n.AppStrings
+import com.example.ui.studio.PatternDraftingEngine
+import com.example.ui.studio.PatternSpec
 import java.io.File
 import java.io.FileOutputStream
 
@@ -32,6 +35,18 @@ object PdfExportManager {
             bitmap.compress(Bitmap.CompressFormat.PNG, 95, out)
         }
         return file.absolutePath
+    }
+
+    fun copyUriToInternalMedia(context: Context, uri: Uri, prefix: String): String? {
+        return runCatching {
+            val file = File(mediaDir(context), "${prefix}_${System.currentTimeMillis()}.jpg")
+            context.contentResolver.openInputStream(uri)?.use { input ->
+                FileOutputStream(file).use { output ->
+                    input.copyTo(output)
+                }
+            } ?: return null
+            file.absolutePath
+        }.getOrNull()
     }
 
     fun exportClientStatementPdf(
@@ -179,6 +194,113 @@ object PdfExportManager {
 
         doc.finishPage(page)
         val outFile = File(exportsDir(context), "design_${design.id}_${System.currentTimeMillis()}.pdf")
+        FileOutputStream(outFile).use { doc.writeTo(it) }
+        doc.close()
+        return FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", outFile)
+    }
+
+    fun exportPatternPdf(
+        context: Context,
+        shopName: String,
+        clientName: String,
+        designTitle: String,
+        patternBitmap: Bitmap,
+        spec: PatternSpec,
+        useInches: Boolean,
+        strings: AppStrings
+    ): Uri {
+        val doc = PdfDocument()
+        val pageInfo = PdfDocument.PageInfo.Builder(595, 842, 1).create()
+        val page = doc.startPage(pageInfo)
+        val canvas = page.canvas
+
+        val headerPaint = Paint().apply { color = Color.parseColor("#1B2A41") }
+        val goldPaint = Paint().apply {
+            color = Color.parseColor("#C9A227")
+            strokeWidth = 2.5f
+        }
+        val titlePaint = Paint().apply {
+            color = Color.WHITE
+            textSize = 18f
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            isAntiAlias = true
+        }
+        val subTitlePaint = Paint().apply {
+            color = Color.parseColor("#FAF6EE")
+            textSize = 12f
+            isAntiAlias = true
+        }
+        val sectionPaint = Paint().apply {
+            color = Color.parseColor("#1B2A41")
+            textSize = 12f
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            isAntiAlias = true
+        }
+        val textPaint = Paint().apply {
+            color = Color.parseColor("#1B2A41")
+            textSize = 10.5f
+            isAntiAlias = true
+        }
+
+        canvas.drawRect(0f, 0f, 595f, 76f, headerPaint)
+        canvas.drawText("$shopName — $designTitle", 32f, 36f, titlePaint)
+        canvas.drawText("${strings.patternDraftingTitle} | ${strings.clientName}: $clientName", 32f, 58f, subTitlePaint)
+        canvas.drawLine(0f, 78f, 595f, 78f, goldPaint)
+
+        val scaled = Bitmap.createScaledBitmap(patternBitmap, 515, 420, true)
+        canvas.drawBitmap(scaled, 40f, 92f, null)
+
+        val unitLabel = if (useInches) strings.unitInch else strings.unitCm
+        fun d(cm: Double) = PatternDraftingEngine.formatDim(cm, useInches, unitLabel)
+
+        val m = spec.resolvedMeasurement
+        var yLeft = 536f
+        canvas.drawText(strings.clientFullMeasurements, 36f, yLeft, sectionPaint)
+        yLeft += 16f
+        val leftItems = listOf(
+            "${strings.fieldTotalLength}: ${d(m.totalLength)}",
+            "${strings.fieldShoulder}: ${d(m.shoulder)}",
+            "${strings.fieldChest}: ${d(m.chest)}",
+            "${strings.fieldWaist}: ${d(m.waist)}",
+            "${strings.fieldHip}: ${d(m.hip)}",
+            "${strings.fieldSleeveLength}: ${d(m.sleeveLength)}",
+            "${strings.fieldArmCircumference}: ${d(m.armCircumference)}",
+            "${strings.fieldWrist}: ${d(m.wrist)}",
+            "${strings.fieldNeck}: ${d(m.neck)}",
+            "${strings.fieldBackLength}: ${d(m.backLength)}",
+            "${strings.fieldTrouserLength}: ${d(m.trouserLength)}",
+            "${strings.fieldThigh}: ${d(m.thigh)}",
+            "${strings.fieldKnee}: ${d(m.knee)}",
+            "${strings.fieldAnkleHem}: ${d(m.ankleHem)}",
+            "${strings.fieldCrotchRise}: ${d(m.crotchRise)}"
+        )
+        leftItems.forEach { line ->
+            canvas.drawText(line, 36f, yLeft, textPaint)
+            yLeft += 15f
+        }
+
+        var yRight = 536f
+        canvas.drawText(strings.patternCuttingDimensions, 310f, yRight, sectionPaint)
+        yRight += 16f
+        val rightItems = listOf(
+            "${strings.partCut}: ${spec.garmentCut}",
+            "${strings.quarterChestEase}: ${d(spec.quarterChestCm)}",
+            "${strings.quarterWaistDart}: ${d(spec.quarterWaistCm)}",
+            "${strings.quarterHipEase}: ${d(spec.quarterHipCm)}",
+            "${strings.armholeDepth}: ${d(spec.armholeDepthCm)}",
+            "${strings.neckOpening}: ${d(spec.neckWidthCm)} / ${d(spec.neckFrontDropCm)}",
+            "${strings.sleeveCapHeight}: ${d(spec.sleeveCapHeightCm)}",
+            "${strings.hemSweep}: ${d(spec.hemHalfWidthCm * 2.0)}",
+            "${strings.estimatedFabricMeters}: ${spec.estimatedFabricMeters} ${strings.metersUnit}",
+            strings.seamAllowanceNote
+        )
+        rightItems.forEach { line ->
+            canvas.drawText(line, 310f, yRight, textPaint)
+            yRight += 17f
+        }
+
+        doc.finishPage(page)
+        val outFile = File(exportsDir(context), "pattern_${System.currentTimeMillis()}.pdf")
         FileOutputStream(outFile).use { doc.writeTo(it) }
         doc.close()
         return FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", outFile)

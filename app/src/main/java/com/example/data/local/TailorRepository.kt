@@ -8,6 +8,7 @@ class TailorRepository(private val dao: TailorDao) {
     val designs: Flow<List<DesignEntity>> = dao.observeAllDesigns()
     val orders: Flow<List<OrderEntity>> = dao.observeAllOrders()
     val payments: Flow<List<PaymentEntity>> = dao.observeAllPayments()
+    val catalogModels: Flow<List<CatalogModelEntity>> = dao.observeCatalogModels()
 
     suspend fun saveClient(client: ClientEntity): Long =
         if (client.id == 0L) dao.insertClient(client)
@@ -49,14 +50,27 @@ class TailorRepository(private val dao: TailorDao) {
 
     suspend fun deletePayment(payment: PaymentEntity) = dao.deletePayment(payment)
 
-    suspend fun deleteSampleData() = dao.deleteSampleClients()
+    suspend fun saveCatalogModel(model: CatalogModelEntity): Long =
+        if (model.id == 0L) dao.insertCatalogModel(model)
+        else {
+            dao.updateCatalogModel(model)
+            model.id
+        }
+
+    suspend fun deleteCatalogModel(model: CatalogModelEntity) = dao.deleteCatalogModel(model)
+
+    suspend fun deleteSampleData() {
+        dao.deleteSampleClients()
+        dao.deleteSampleCatalogModels()
+    }
 
     suspend fun exportSnapshot(): AtelierBackupSnapshot = AtelierBackupSnapshot(
         clients = dao.getAllClientsOnce(),
         measurements = dao.getAllMeasurementsOnce(),
         designs = dao.getAllDesignsOnce(),
         orders = dao.getAllOrdersOnce(),
-        payments = dao.getAllPaymentsOnce()
+        payments = dao.getAllPaymentsOnce(),
+        catalogModels = dao.getAllCatalogModelsOnce()
     )
 
     suspend fun restoreSnapshot(snapshot: AtelierBackupSnapshot) {
@@ -65,21 +79,24 @@ class TailorRepository(private val dao: TailorDao) {
         dao.clearDesigns()
         dao.clearMeasurements()
         dao.clearClients()
+        dao.clearCatalogModels()
         snapshot.clients.forEach { dao.insertClient(it) }
         snapshot.measurements.forEach { dao.insertMeasurement(it) }
         snapshot.designs.forEach { dao.insertDesign(it) }
         snapshot.orders.forEach { dao.insertOrder(it) }
         snapshot.payments.forEach { dao.insertPayment(it) }
+        snapshot.catalogModels.forEach { dao.insertCatalogModel(it) }
     }
 }
 
 @com.squareup.moshi.JsonClass(generateAdapter = true)
 data class AtelierBackupSnapshot(
-    val version: Int = 1,
+    val version: Int = 2,
     val exportedAt: Long = System.currentTimeMillis(),
     val clients: List<ClientEntity>,
     val measurements: List<MeasurementEntity>,
     val designs: List<DesignEntity>,
     val orders: List<OrderEntity>,
-    val payments: List<PaymentEntity>
+    val payments: List<PaymentEntity>,
+    val catalogModels: List<CatalogModelEntity> = emptyList()
 )

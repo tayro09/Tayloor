@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -13,6 +14,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AccountBalanceWallet
@@ -50,6 +54,7 @@ import com.example.data.local.PaymentEntity
 import com.example.data.prefs.AtelierSettings
 import com.example.domain.ClientBalanceSummary
 import com.example.domain.DashboardMetrics
+import com.example.domain.MonthlyRevenuePoint
 import com.example.domain.TailorCalculations
 import com.example.i18n.LocalAppStrings
 import com.example.ui.components.AtelierCard
@@ -121,6 +126,24 @@ fun FinancesScreen(
                             )
                         }
                     }
+                }
+            }
+        }
+
+        // Private 6-month Revenue Chart
+        item {
+            AtelierCard(modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.padding(16.dp)) {
+                    Text(
+                        text = strings.revenueOverview,
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Spacer(Modifier.height(12.dp))
+                    FinancesRevenueBarChart(
+                        points = metrics.monthlyRevenue,
+                        currency = settings.currency
+                    )
                 }
             }
         }
@@ -347,4 +370,68 @@ private fun RecordPaymentDialog(
             TextButton(onClick = onDismiss) { Text(strings.cancel) }
         }
     )
+}
+
+@Composable
+private fun FinancesRevenueBarChart(
+    points: List<MonthlyRevenuePoint>,
+    currency: String
+) {
+    val maxAmount = (points.maxOfOrNull { it.amount } ?: 1.0).coerceAtLeast(1.0)
+    val barColor = GoldPrimary
+    val trackColor = MaterialTheme.colorScheme.surfaceVariant
+
+    Column {
+        Canvas(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(120.dp)
+        ) {
+            val count = points.size.coerceAtLeast(1)
+            val slotWidth = size.width / count
+            val barWidth = (slotWidth * 0.48f).coerceAtMost(44f)
+
+            points.forEachIndexed { idx, pt ->
+                val x = idx * slotWidth + (slotWidth - barWidth) / 2f
+                drawRoundRect(
+                    color = trackColor,
+                    topLeft = Offset(x, 0f),
+                    size = Size(barWidth, size.height),
+                    cornerRadius = CornerRadius(12f, 12f)
+                )
+                val ratio = (pt.amount / maxAmount).toFloat().coerceIn(0f, 1f)
+                val barHeight = (size.height * ratio).coerceAtLeast(if (pt.amount > 0) 10f else 0f)
+                if (barHeight > 0f) {
+                    drawRoundRect(
+                        color = barColor,
+                        topLeft = Offset(x, size.height - barHeight),
+                        size = Size(barWidth, barHeight),
+                        cornerRadius = CornerRadius(12f, 12f)
+                    )
+                }
+            }
+        }
+        Spacer(Modifier.height(6.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceAround
+        ) {
+            points.forEach { pt ->
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(
+                        text = pt.label,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    if (pt.amount > 0) {
+                        Text(
+                            text = "${(pt.amount / 1000).toInt()}k $currency",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                }
+            }
+        }
+    }
 }

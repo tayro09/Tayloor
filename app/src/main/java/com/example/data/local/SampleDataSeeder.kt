@@ -239,5 +239,28 @@ object SampleDataSeeder {
                 isSample = true
             )
         )
+
+        repository.saveCatalogModel(
+            CatalogModelEntity(
+                title = "قفطان مخملي ملكي مطرز",
+                category = "CAFTAN",
+                designId = d1Id,
+                description = "قماش بروكار كحلي فاخر مع تطريز زواق ذهبي يدوي",
+                featuredOnHome = true,
+                createdAt = now - 5 * dayMs,
+                isSample = true
+            )
+        )
+        repository.saveCatalogModel(
+            CatalogModelEntity(
+                title = "بدلة رجالية كحلية مقلّمة",
+                category = "SUIT",
+                designId = d2Id,
+                description = "صوف إيطالي مقلّم بقصّة عصرية مزدوجة الأزرار",
+                featuredOnHome = true,
+                createdAt = now - 3 * dayMs,
+                isSample = true
+            )
+        )
     }
 }

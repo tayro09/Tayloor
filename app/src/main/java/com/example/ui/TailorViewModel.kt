@@ -7,6 +7,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.backup.BackupManager
 import com.example.data.backup.PdfExportManager
+import com.example.data.local.CatalogModelEntity
 import com.example.data.local.ClientEntity
 import com.example.data.local.DesignEntity
 import com.example.data.local.MeasurementEntity
@@ -69,6 +70,12 @@ class TailorViewModel(application: Application) : AndroidViewModel(application) 
     )
 
     val payments: StateFlow<List<PaymentEntity>> = repository.payments.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = emptyList()
+    )
+
+    val catalogModels: StateFlow<List<CatalogModelEntity>> = repository.catalogModels.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5000),
         initialValue = emptyList()
@@ -197,6 +204,44 @@ class TailorViewModel(application: Application) : AndroidViewModel(application) 
 
     fun deleteDesign(design: DesignEntity) {
         viewModelScope.launch { repository.deleteDesign(design) }
+    }
+
+    fun saveCatalogModel(model: CatalogModelEntity, pickedUri: Uri? = null, onDone: () -> Unit = {}) {
+        viewModelScope.launch {
+            val savedPath = pickedUri?.let {
+                PdfExportManager.copyUriToInternalMedia(getApplication(), it, "model")
+            } ?: model.imagePath
+            repository.saveCatalogModel(model.copy(imagePath = savedPath))
+            onDone()
+        }
+    }
+
+    fun publishDesignToModels(design: DesignEntity, onDone: () -> Unit = {}) {
+        viewModelScope.launch {
+            val mappedCat = when (design.garmentCut) {
+                "CAFTAN" -> "CAFTAN"
+                "DRESS" -> "DRESS"
+                "JELLABA" -> "JELLABA"
+                "SUIT" -> "SUIT"
+                "ABAYA" -> "ABAYA"
+                else -> "STUDIO_PRODUCT"
+            }
+            repository.saveCatalogModel(
+                CatalogModelEntity(
+                    title = design.title,
+                    category = mappedCat,
+                    imagePath = design.previewImagePath,
+                    designId = design.id,
+                    description = "${design.garmentCut} • ${design.fabricPattern} • ${design.embroideryStyle}",
+                    featuredOnHome = true
+                )
+            )
+            onDone()
+        }
+    }
+
+    fun deleteCatalogModel(model: CatalogModelEntity) {
+        viewModelScope.launch { repository.deleteCatalogModel(model) }
     }
 
     fun saveOrder(

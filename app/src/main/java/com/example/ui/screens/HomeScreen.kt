@@ -1,6 +1,5 @@
 package com.example.ui.screens
 
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -17,33 +16,32 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.AccountBalanceWallet
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.AddPhotoAlternate
 import androidx.compose.material.icons.rounded.CameraAlt
 import androidx.compose.material.icons.rounded.Checkroom
+import androidx.compose.material.icons.rounded.ContentCut
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.PersonAdd
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Straighten
-import androidx.compose.material.icons.rounded.TrendingUp
 import androidx.compose.material.icons.rounded.WarningAmber
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -55,19 +53,20 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.example.R
+import com.example.data.local.CatalogModelEntity
 import com.example.data.local.ClientEntity
+import com.example.data.local.DesignEntity
+import com.example.data.local.OrderEntity
 import com.example.data.prefs.AtelierSettings
 import com.example.domain.DashboardMetrics
-import com.example.domain.MonthlyRevenuePoint
 import com.example.domain.TailorCalculations
 import com.example.i18n.LocalAppStrings
 import com.example.ui.components.AtelierCard
 import com.example.ui.components.ClientAvatar
+import com.example.ui.components.EmptyAtelierState
 import com.example.ui.components.OrderStatusChip
 import com.example.ui.theme.BurgundyAlert
 import com.example.ui.theme.BurgundySoft
-import com.example.ui.theme.EmeraldSoft
-import com.example.ui.theme.EmeraldSuccess
 import com.example.ui.theme.GoldPrimary
 import com.example.ui.theme.GoldSoft
 import com.example.ui.theme.NavyDeep
@@ -76,15 +75,23 @@ import com.example.ui.theme.NavyDeep
 fun HomeScreen(
     settings: AtelierSettings,
     metrics: DashboardMetrics,
+    orders: List<OrderEntity>,
+    catalogModels: List<CatalogModelEntity>,
+    designs: List<DesignEntity>,
     clientsById: Map<Long, ClientEntity>,
     onOpenSettings: () -> Unit,
+    onOpenModels: () -> Unit,
+    onUploadModel: () -> Unit,
     onOpenCameraMeasure: () -> Unit,
     onOpenVirtualTryOn: () -> Unit,
     onOpenNewOrder: () -> Unit,
     onOpenNewClient: () -> Unit,
-    onSelectClient: (Long) -> Unit
+    onSelectClient: (Long) -> Unit,
+    onOpenDesignTryOn: (Long) -> Unit
 ) {
     val strings = LocalAppStrings.current
+    val designsById = remember(designs) { designs.associateBy { it.id } }
+    val activeOrdersCount = remember(orders) { orders.count { it.status != "DELIVERED" } }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -96,7 +103,7 @@ fun HomeScreen(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(188.dp)
+                    .height(180.dp)
                     .clip(MaterialTheme.shapes.large)
             ) {
                 Image(
@@ -230,10 +237,20 @@ fun HomeScreen(
             ) {
                 item {
                     QuickActionPill(
-                        icon = Icons.Rounded.CameraAlt,
-                        label = strings.cameraMeasure,
+                        icon = Icons.Rounded.AddPhotoAlternate,
+                        label = strings.uploadModelPhoto,
                         containerColor = NavyDeep,
                         contentColor = GoldSoft,
+                        tag = "quick_upload_model",
+                        onClick = onUploadModel
+                    )
+                }
+                item {
+                    QuickActionPill(
+                        icon = Icons.Rounded.CameraAlt,
+                        label = strings.cameraMeasure,
+                        containerColor = GoldPrimary,
+                        contentColor = NavyDeep,
                         tag = "quick_camera_measure",
                         onClick = onOpenCameraMeasure
                     )
@@ -242,8 +259,8 @@ fun HomeScreen(
                     QuickActionPill(
                         icon = Icons.Rounded.Checkroom,
                         label = strings.virtualTryOn,
-                        containerColor = GoldPrimary,
-                        contentColor = NavyDeep,
+                        containerColor = MaterialTheme.colorScheme.surface,
+                        contentColor = MaterialTheme.colorScheme.onSurface,
                         tag = "quick_virtual_tryon",
                         onClick = onOpenVirtualTryOn
                     )
@@ -271,73 +288,81 @@ fun HomeScreen(
             }
         }
 
-        // KPI Grid (2x2)
+        // Models & Studio Products Showcase (Replaces all financial cards on Home)
         item {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    KpiCard(
-                        title = strings.marketDebtTotal,
-                        value = TailorCalculations.formatCurrency(metrics.totalMarketDebt, settings.currency),
-                        icon = Icons.Rounded.AccountBalanceWallet,
-                        accentBg = BurgundySoft,
-                        accentFg = BurgundyAlert,
-                        modifier = Modifier.weight(1f)
-                    )
-                    KpiCard(
-                        title = strings.todayIncome,
-                        value = TailorCalculations.formatCurrency(metrics.todayIncome, settings.currency),
-                        icon = Icons.Rounded.TrendingUp,
-                        accentBg = EmeraldSoft,
-                        accentFg = EmeraldSuccess,
-                        modifier = Modifier.weight(1f)
-                    )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = strings.modelsShowcase,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold
+                )
+                TextButton(onClick = onOpenModels) {
+                    Text(strings.viewAllModels)
                 }
-                Row(
+            }
+            if (catalogModels.isEmpty()) {
+                AtelierCard(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    onClick = onUploadModel
                 ) {
-                    KpiCard(
-                        title = strings.monthIncome,
-                        value = TailorCalculations.formatCurrency(metrics.monthIncome, settings.currency),
-                        icon = Icons.Rounded.TrendingUp,
-                        accentBg = GoldSoft,
-                        accentFg = NavyDeep,
-                        modifier = Modifier.weight(1f)
-                    )
-                    KpiCard(
-                        title = strings.overdueOrders,
-                        value = metrics.overdueOrders.size.toString(),
-                        icon = Icons.Rounded.WarningAmber,
-                        accentBg = if (metrics.overdueOrders.isNotEmpty()) BurgundySoft else MaterialTheme.colorScheme.surfaceVariant,
-                        accentFg = if (metrics.overdueOrders.isNotEmpty()) BurgundyAlert else MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.weight(1f)
-                    )
+                    EmptyAtelierState(message = strings.noModelsYet)
+                }
+            } else {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    catalogModels.take(6).chunked(2).forEach { pair ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            pair.forEach { model ->
+                                val linkedDesign = model.designId?.let { designsById[it] }
+                                ModelShowcaseCard(
+                                    model = model,
+                                    linkedDesign = linkedDesign,
+                                    strings = strings,
+                                    modifier = Modifier.weight(1f),
+                                    onTryOn = linkedDesign?.let { d -> { onOpenDesignTryOn(d.id) } }
+                                )
+                            }
+                            if (pair.size == 1) {
+                                Spacer(Modifier.weight(1f))
+                            }
+                        }
+                    }
                 }
             }
         }
 
-        // Revenue Bar Chart
+        // Operational Non-Financial Status Cards
         item {
-            AtelierCard(modifier = Modifier.fillMaxWidth()) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    Text(
-                        text = strings.revenueOverview,
-                        style = MaterialTheme.typography.titleSmall,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    Spacer(Modifier.height(12.dp))
-                    RevenueBarChart(
-                        points = metrics.monthlyRevenue,
-                        currency = settings.currency
-                    )
-                }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                AtelierStatusCard(
+                    title = strings.activeOrdersCount,
+                    value = activeOrdersCount.toString(),
+                    icon = Icons.Rounded.ContentCut,
+                    accentBg = GoldSoft,
+                    accentFg = NavyDeep,
+                    modifier = Modifier.weight(1f)
+                )
+                AtelierStatusCard(
+                    title = strings.overdueOrders,
+                    value = metrics.overdueOrders.size.toString(),
+                    icon = Icons.Rounded.WarningAmber,
+                    accentBg = if (metrics.overdueOrders.isNotEmpty()) BurgundySoft else MaterialTheme.colorScheme.surfaceVariant,
+                    accentFg = if (metrics.overdueOrders.isNotEmpty()) BurgundyAlert else MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.weight(1f)
+                )
             }
         }
 
-        // Upcoming & Overdue Alerts
+        // Upcoming & Overdue Fitting/Delivery Alerts (Zero financial info)
         item {
             Text(
                 text = strings.upcomingFittingsAndDeliveries,
@@ -403,7 +428,7 @@ fun HomeScreen(
             }
         }
 
-        // Top Clients
+        // Top Clients (Order counts only — zero money figures)
         if (metrics.topClients.isNotEmpty()) {
             item {
                 Text(
@@ -431,21 +456,14 @@ fun HomeScreen(
                                         sizeDp = 42
                                     )
                                     Spacer(Modifier.width(10.dp))
-                                    Column {
-                                        Text(
-                                            text = summary.client.name,
-                                            style = MaterialTheme.typography.titleSmall
-                                        )
-                                        Text(
-                                            text = "${summary.orderCount} ${strings.navOrders}",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                    }
+                                    Text(
+                                        text = summary.client.name,
+                                        style = MaterialTheme.typography.titleSmall
+                                    )
                                 }
                                 Text(
-                                    text = TailorCalculations.formatCurrency(summary.totalBilled, settings.currency),
-                                    style = MaterialTheme.typography.titleSmall,
+                                    text = "${summary.orderCount} ${strings.navOrders}",
+                                    style = MaterialTheme.typography.labelLarge,
                                     color = GoldPrimary,
                                     fontWeight = FontWeight.Bold
                                 )
@@ -473,7 +491,7 @@ private fun QuickActionPill(
             .height(48.dp)
             .testTag(tag),
         shape = RoundedCornerShape(14.dp),
-        colors = androidx.compose.material3.ButtonDefaults.filledTonalButtonColors(
+        colors = ButtonDefaults.filledTonalButtonColors(
             containerColor = containerColor,
             contentColor = contentColor
         )
@@ -485,7 +503,7 @@ private fun QuickActionPill(
 }
 
 @Composable
-private fun KpiCard(
+private fun AtelierStatusCard(
     title: String,
     value: String,
     icon: ImageVector,
@@ -494,99 +512,40 @@ private fun KpiCard(
     modifier: Modifier = Modifier
 ) {
     AtelierCard(modifier = modifier) {
-        Column(modifier = Modifier.padding(14.dp)) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
             Surface(
                 shape = RoundedCornerShape(10.dp),
                 color = accentBg,
-                modifier = Modifier.size(34.dp)
+                modifier = Modifier.size(38.dp)
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
                         imageVector = icon,
                         contentDescription = null,
                         tint = accentFg,
-                        modifier = Modifier.size(18.dp)
+                        modifier = Modifier.size(20.dp)
                     )
                 }
             }
-            Spacer(Modifier.height(10.dp))
-            Text(
-                text = value,
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Text(
-                text = title,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
-    }
-}
-
-@Composable
-private fun RevenueBarChart(
-    points: List<MonthlyRevenuePoint>,
-    currency: String
-) {
-    val maxAmount = (points.maxOfOrNull { it.amount } ?: 1.0).coerceAtLeast(1.0)
-    val barColor = GoldPrimary
-    val trackColor = MaterialTheme.colorScheme.surfaceVariant
-
-    Column {
-        Canvas(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(120.dp)
-        ) {
-            val count = points.size.coerceAtLeast(1)
-            val slotWidth = size.width / count
-            val barWidth = (slotWidth * 0.48f).coerceAtMost(44f)
-
-            points.forEachIndexed { idx, pt ->
-                val x = idx * slotWidth + (slotWidth - barWidth) / 2f
-                drawRoundRect(
-                    color = trackColor,
-                    topLeft = Offset(x, 0f),
-                    size = Size(barWidth, size.height),
-                    cornerRadius = CornerRadius(12f, 12f)
+            Column {
+                Text(
+                    text = value,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold
                 )
-                val ratio = (pt.amount / maxAmount).toFloat().coerceIn(0f, 1f)
-                val barHeight = (size.height * ratio).coerceAtLeast(if (pt.amount > 0) 10f else 0f)
-                if (barHeight > 0f) {
-                    drawRoundRect(
-                        color = barColor,
-                        topLeft = Offset(x, size.height - barHeight),
-                        size = Size(barWidth, barHeight),
-                        cornerRadius = CornerRadius(12f, 12f)
-                    )
-                }
-            }
-        }
-        Spacer(Modifier.height(6.dp))
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceAround
-        ) {
-            points.forEach { pt ->
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(
-                        text = pt.label,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    if (pt.amount > 0) {
-                        Text(
-                            text = "${(pt.amount / 1000).toInt()}k $currency",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.primary
-                        )
-                    }
-                }
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
         }
     }
