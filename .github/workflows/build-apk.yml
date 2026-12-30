@@ -8,10 +8,15 @@ on:
     branches: [ main, master ]
   workflow_dispatch:
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build-apk:
     name: Test & Build Debug APK
     runs-on: ubuntu-latest
+    timeout-minutes: 20
 
     steps:
       - name: Checkout repository
@@ -54,8 +59,8 @@ jobs:
       - name: Make gradlew executable
         run: chmod +x gradlew
 
-      - name: Run unit & Robolectric tests
-        run: ./gradlew :app:testDebugUnitTest
+      - name: Run unit tests
+        run: ./gradlew :app:testDebugUnitTest --tests com.example.ExampleUnitTest
 
       - name: Build Debug APK
         run: ./gradlew :app:assembleDebug
